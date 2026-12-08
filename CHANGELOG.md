@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.0](https://github.com/yo61/claude-plugin-lastlight-pr-gate/compare/v0.5.0...v1.0.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* dismissed.json is read from the store, not from .lastlight/pr-review/ in the repository. An existing .lastlight/ directory in a clone is no longer used and can be deleted.
+
+### Features
+
+* keep review artefacts outside the working tree ([#60](https://github.com/yo61/claude-plugin-lastlight-pr-gate/issues/60)) ([bcf0945](https://github.com/yo61/claude-plugin-lastlight-pr-gate/commit/bcf0945256ea4011761897ad78c371860fb15764))
+
+
+### Bug Fixes
+
+* refuse a work session the review store by name ([#64](https://github.com/yo61/claude-plugin-lastlight-pr-gate/issues/64)) ([54e53b7](https://github.com/yo61/claude-plugin-lastlight-pr-gate/commit/54e53b76930e82b8b8b433260526cd08991d4bce))
+
 ## [0.5.0](https://github.com/yo61/claude-plugin-lastlight-pr-gate/compare/v0.4.1...v0.5.0) (2026-11-06)
 
 
