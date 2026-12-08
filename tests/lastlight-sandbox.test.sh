@@ -603,5 +603,26 @@ ok "the half-built workspace is gone" \
 ok "an empty parent is not a path" \
   "$( (sandbox_discard_and_die "" "expected") > /dev/null 2>&1 || echo died)" "died"
 
+echo "--- lastlight_review_store: artefacts live outside every working tree ---"
+RSD=$(mktemp -d)
+mkdir -p "$RSD/a/app" "$RSD/b/app" "$RSD/store" "$RSD/odd name!"
+ln -s "$RSD/a/app" "$RSD/link"
+store_of() { (LASTLIGHT_REVIEW_STORE=$RSD/store lastlight_review_store "$1"); }
+ok "the store is under the configured root" \
+  "$([[ $(store_of "$RSD/a/app") == "$RSD/store/app-"* ]] && echo yes)" "yes"
+ok "...and stable for one working tree" "$(store_of "$RSD/a/app")" "$(store_of "$RSD/a/app")"
+ok "two working trees with one name do not share a store" \
+  "$([[ $(store_of "$RSD/a/app") != "$(store_of "$RSD/b/app")" ]] && echo yes)" "yes"
+ok "a symlinked path is the tree it points at" "$(store_of "$RSD/link")" "$(store_of "$RSD/a/app")"
+ok "a name is reduced to characters safe in a path" \
+  "$(basename "$(store_of "$RSD/odd name!")" | grep -c '^odd_name_-[0-9a-f]\{12\}$')" "1"
+ok "the default root is ~/.lastlight/reviews" \
+  "$([[ $(unset LASTLIGHT_REVIEW_STORE && HOME=$RSD/home lastlight_review_store "$RSD/a/app") == "$RSD/home/.lastlight/reviews/app-"* ]] && echo yes)" "yes"
+ok "a directory that does not exist has no store" \
+  "$( (store_of "$RSD/nowhere") > /dev/null 2>&1 && echo found || echo none)" "none"
+ok "the store is never inside the working tree" \
+  "$([[ $(store_of "$RSD/a/app") != "$RSD/a/app"/* ]] && echo yes)" "yes"
+rm -rf "$RSD"
+
 printf '\npassed %d, failed %d\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

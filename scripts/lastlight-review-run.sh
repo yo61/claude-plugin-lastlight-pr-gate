@@ -42,6 +42,7 @@
 #                             Last Light's own models.default). Also --model <m>.
 #   LASTLIGHT_REVIEW_TIMEOUT  seconds (default 900)
 #   LASTLIGHT_REVIEW_TOOLS    override the allowed-tools list
+#   LASTLIGHT_REVIEW_STORE    where artefacts are kept (default ~/.lastlight/reviews)
 set -euo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -134,19 +135,21 @@ main() {
     die "the working tree has uncommitted changes outside .lastlight/. The diff under review is base...HEAD, but the reviewer reads the live tree, so the two would disagree. Commit or stash first, or pass --working-tree to review the uncommitted state itself."
   fi
 
-  refuse_symlinked_outputs "$root"
-  mkdir -p "$OUT_DIR"
+  local store
+  store=$(lastlight_review_store "$root") \
+    || die "could not work out where the review artefacts of $root are kept"
+  prepare_store "$store"
 
   # Three-dot: what this branch adds, not what main did meanwhile (SKILL.md §3).
   # In working-tree mode the subject is instead everything not yet committed,
   # tracked and untracked alike.
   if [[ $WORKING_TREE -eq 1 ]]; then
     base=HEAD
-    working_tree_diff > "$OUT_DIR/diff.patch"
+    working_tree_diff > "$store/diff.patch"
   else
-    git diff "$base"...HEAD > "$OUT_DIR/diff.patch"
+    git diff "$base"...HEAD > "$store/diff.patch"
   fi
-  if [[ ! -s "$OUT_DIR/diff.patch" ]]; then
+  if [[ ! -s "$store/diff.patch" ]]; then
     die "empty diff against ${base:0:12} -- nothing to review"
   fi
   local diff_hash
@@ -155,12 +158,12 @@ main() {
   # containing CRLF hashes differently from the same bytes on stdin -- and the
   # recorder uses stdin. A freshly-run review of exactly the right diff was then
   # rejected as not matching itself, on every push touching such a file.
-  diff_hash=$(git hash-object --stdin < "$OUT_DIR/diff.patch")
+  diff_hash=$(git hash-object --stdin < "$store/diff.patch")
 
   # A stale findings.json would bias an "independent" pass, and the skill is
   # explicit that a finding copied from another stage is one the adjudicator can
   # no longer cross-check. Start clean.
-  rm -f "$OUT_DIR/findings.json" "$OUT_DIR/attestation.json" "$OUT_DIR/reviewer.processes"
+  rm -f "$store/findings.json" "$store/attestation.json" "$store/reviewer.processes"
 
   # ── Isolation ────────────────────────────────────────────────────────────
   # Sandboxed by default. The reviewer works on a disposable clone under an OS
@@ -186,7 +189,7 @@ main() {
     extra_args=(--settings "$settings_file")
     # shellcheck disable=SC2064  # expand now, not at trap time
     trap "rm -rf '$(dirname "$workspace")'" EXIT
-    cp "$OUT_DIR/diff.patch" "$workspace/$OUT_DIR/diff.patch"
+    cp "$store/diff.patch" "$workspace/$OUT_DIR/diff.patch"
     # Staged, not referenced in place: reads are scoped to the workspace, so
     # anything the reviewer needs has to be inside it.
     sandbox_stage_assets "$ASSETS" "$workspace"
@@ -200,7 +203,7 @@ main() {
     sandbox_verify "$settings_file" "$workspace" || verify_rc=$?
     case $verify_rc in
       0) printf '  isolated workspace: %s (containment verified, probes enabled)\n' "$workspace" >&2 ;;
-      2) die "could not tell whether the sandbox engaged: the containment probe did not complete, so there is no evidence either way. Common causes are the model being unavailable -- a session limit, an auth failure, a timeout -- and a policy that denies the probe its own workspace. ${OUT_DIR}/reviewer.log, if it has anything in it, says which. Refusing to guess. Re-run, or use LASTLIGHT_REVIEW_SANDBOX=off for a read-only review." ;;
+      2) die "could not tell whether the sandbox engaged: the containment probe did not complete, so there is no evidence either way. Common causes are the model being unavailable -- a session limit, an auth failure, a timeout -- and a policy that denies the probe its own workspace. ${store}/reviewer.log, if it has anything in it, says which. Refusing to guess. Re-run, or use LASTLIGHT_REVIEW_SANDBOX=off for a read-only review." ;;
       *) die "the sandbox did not engage -- a canary escaped the workspace. Refusing to run a probe-enabled review unconfined. Re-run with LASTLIGHT_REVIEW_SANDBOX=off for a read-only review." ;;
     esac
   else
@@ -213,6 +216,9 @@ main() {
     # shellcheck disable=SC2064  # expand now, not at trap time
     trap "rm -f '$settings_file'" EXIT
     sandbox_read_deny_settings_json > "$settings_file"
+    stage_repo_scratch "$root" "$store"
+    # shellcheck disable=SC2064  # expand now, not at trap time
+    trap "rm -f $(printf '%q' "$settings_file"); clear_repo_scratch $(printf '%q' "$root")" EXIT
     extra_args=(--settings "$settings_file")
 
     printf '  NOT SANDBOXED -- read-only review, no probes.\n' >&2
@@ -253,12 +259,12 @@ main() {
   (cd "$review_root" && exec env "${env_args[@]+"${env_args[@]}"}" claude -p "$(prompt "$review_root" "$base" "$sha" "$assets_root" "$isolation")" \
     --allowed-tools "${tools[@]}" \
     "${extra_args[@]}" \
-    --model "$MODEL") > "$OUT_DIR/reviewer.log" 2>&1 &
+    --model "$MODEL") > "$store/reviewer.log" 2>&1 &
   reviewer=$!
   # A background job ignores SIGINT, so an interrupted run would leave the
   # reviewer running with nobody waiting for it.
   trap 'terminate_tree "$reviewer"; exit 130' INT TERM
-  await_deadline "$reviewer" "$TIMEOUT" "$OUT_DIR/reviewer.processes" || rc=$?
+  await_deadline "$reviewer" "$TIMEOUT" "$store/reviewer.processes" || rc=$?
   trap - INT TERM
   # A rule the CLI could not parse leaves the reviewer without a tool it needed,
   # and it carries on and produces a thinner review rather than failing. Treat
@@ -268,29 +274,28 @@ main() {
   # that was also killed at the timeout died pointing at the timeout while the
   # rejected rule went unmentioned -- and the rejection is the better
   # explanation whatever the status turned out to be.
-  if tool_rule_rejected "$OUT_DIR/reviewer.log"; then
-    die "the CLI rejected an allowed-tools rule, so the reviewer ran under-equipped; see $OUT_DIR/reviewer.log"
+  if tool_rule_rejected "$store/reviewer.log"; then
+    die "the CLI rejected an allowed-tools rule, so the reviewer ran under-equipped; see $store/reviewer.log"
   fi
   if [[ $rc -eq 124 ]]; then
-    die "$(timeout_message "$OUT_DIR/reviewer.log" "$TIMEOUT" "$OUT_DIR/reviewer.processes")"
+    die "$(timeout_message "$store/reviewer.log" "$TIMEOUT" "$store/reviewer.processes")"
   fi
   if [[ $rc -ne 0 ]]; then
-    [[ -s "$OUT_DIR/reviewer.log" ]] \
-      || die "the reviewer session failed (exit ${rc}) without writing anything to ${OUT_DIR}/reviewer.log."
-    die "the reviewer session failed (exit ${rc}); see $OUT_DIR/reviewer.log"
+    [[ -s "$store/reviewer.log" ]] \
+      || die "the reviewer session failed (exit ${rc}) without writing anything to ${store}/reviewer.log."
+    die "the reviewer session failed (exit ${rc}); see $store/reviewer.log"
   fi
 
-  # The reviewer wrote inside the isolated workspace; bring the one artifact
-  # the contract produces back out. Nothing else crosses the boundary.
-  if [[ -n $workspace ]] && [[ -e "$workspace/$OUT_DIR/findings.json" || -L "$workspace/$OUT_DIR/findings.json" ]]; then
-    findings_contained "$workspace" \
-      || die "the reviewer left something other than a plain file where its findings should be, in $workspace/$OUT_DIR. Refusing to copy it out: this step runs outside the sandbox and would read whatever that path points at."
-    copy_findings_out "$workspace/$OUT_DIR/findings.json" "$OUT_DIR/findings.json" \
-      || die "the findings file became a symlink while it was being copied out of the sandbox, so something was still running in there. Nothing was read through it. Re-run the review."
+  # The one artefact that leaves the tree the reviewer worked in.
+  if [[ -e "$review_root/$OUT_DIR/findings.json" || -L "$review_root/$OUT_DIR/findings.json" ]]; then
+    findings_contained "$review_root" \
+      || die "the reviewer left something other than a plain file where its findings should be, in $review_root/$OUT_DIR. Refusing to copy it out: this step runs outside the sandbox and would read whatever that path points at."
+    copy_findings_out "$review_root/$OUT_DIR/findings.json" "$store/findings.json" \
+      || die "the findings file became a symlink while it was being copied out, so something was still running. Nothing was read through it. Re-run the review."
   fi
-  [[ -f "$OUT_DIR/findings.json" ]] \
-    || die "the reviewer wrote no findings.json; see ./$OUT_DIR/reviewer.log in this repository -- the isolated workspace printed above is already gone"
-  jq -e . "$OUT_DIR/findings.json" > /dev/null 2>&1 \
+  [[ -f "$store/findings.json" ]] \
+    || die "the reviewer wrote no findings.json; see $store/reviewer.log -- the tree the reviewer worked in is already cleared"
+  jq -e . "$store/findings.json" > /dev/null 2>&1 \
     || die "the reviewer wrote invalid JSON to findings.json"
 
   # Syntax was the ONLY thing checked here, and the schema carries a `skip`
@@ -300,8 +305,8 @@ main() {
   # own input at the top: the diff is untrusted, and it is read by the session
   # writing this file. A diff that talks the reviewer into skipping otherwise
   # earns a correctly-computed attestation for a review that never ran.
-  if [[ $(findings_skipped "$OUT_DIR/findings.json") == yes ]]; then
-    die "the reviewer set \`skip\`, which no local review can be eligible for -- so nothing was reviewed. See $OUT_DIR/reviewer.log"
+  if [[ $(findings_skipped "$store/findings.json") == yes ]]; then
+    die "the reviewer set \`skip\`, which no local review can be eligible for -- so nothing was reviewed. See $store/reviewer.log"
   fi
 
   # Binds the review to the exact diff it saw. The recorder refuses a marker
@@ -321,11 +326,12 @@ main() {
     --arg iso "$isolation" \
     --arg mode "$([[ $WORKING_TREE -eq 1 ]] && echo working-tree || echo committed)" \
     '{sha:$sha, base:$base, diffHash:$diff, reviewedAt:$at, runner:"independent-session", model:$model, isolation:$iso, mode:$mode}' \
-    > "$OUT_DIR/attestation.json"
+    > "$store/attestation.json"
 
   printf 'Review complete: event=%s findings=%s\n' \
-    "$(jq -r '.event // "?"' "$OUT_DIR/findings.json")" \
-    "$(jq -r '(.findings // []) | length' "$OUT_DIR/findings.json")" >&2
+    "$(jq -r '.event // "?"' "$store/findings.json")" \
+    "$(jq -r '(.findings // []) | length' "$store/findings.json")" >&2
+  printf '  artefacts: %s\n' "$store" >&2
   printf 'Next: %s/lastlight-review-record.sh\n' "$SELF_DIR" >&2
 }
 
@@ -438,6 +444,31 @@ refuse_symlinked_outputs() {
       die "$entry is a symlink. This runner writes there with your privileges, before any sandbox exists, so it will not follow it. Remove or replace it."
     fi
   done
+}
+
+prepare_store() {
+  local store=$1 entry
+  [[ ! -L $store ]] || die "$store is a symlink. The runner writes its artefacts there and will not follow it. Remove or replace it."
+  mkdir -p "$store"
+  chmod 700 "$store"
+  for entry in "$store"/* "$store"/.[!.]*; do
+    [[ ! -L $entry ]] || die "$entry is a symlink. The runner writes there and will not follow it. Remove or replace it."
+  done
+}
+
+# Unsandboxed only: reads under $HOME are denied, so the diff has to sit in the tree.
+stage_repo_scratch() {
+  local root=$1 store=$2
+  refuse_symlinked_outputs "$root"
+  mkdir -p "$root/$OUT_DIR"
+  rm -f "$root/$OUT_DIR/findings.json"
+  cp "$store/diff.patch" "$root/$OUT_DIR/diff.patch"
+}
+
+clear_repo_scratch() {
+  local root=$1
+  rm -f "$root/$OUT_DIR/diff.patch" "$root/$OUT_DIR/findings.json"
+  rmdir "$root/$OUT_DIR" "$root/.lastlight" 2> /dev/null || true
 }
 
 findings_contained() {

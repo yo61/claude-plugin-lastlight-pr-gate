@@ -490,7 +490,7 @@ ok "an empty log is not read as a session that never started" \
 ok "...and re-running is not the advice" "$(grep -c 'Re-run it' <<< "$TM_")" "0"
 # shellcheck disable=SC2016  # the call site's literal text is what is matched
 ok "the timeout branch passes the tree" \
-  "$(grep -c 'timeout_message "$OUT_DIR/reviewer.log" "$TIMEOUT" "$OUT_DIR/reviewer.processes"' "$RUN")" "1"
+  "$(grep -c 'timeout_message "$store/reviewer.log" "$TIMEOUT" "$store/reviewer.processes"' "$RUN")" "1"
 
 echo "--- await_deadline: bounds the reviewer and records what it was doing ---"
 # Unique arguments, so the liveness checks below cannot match anything else on
@@ -632,6 +632,53 @@ rm -f "$RS/repo/.lastlight/pr-review/something-new.json"
 ln -s /tmp "$RS/repo/.lastlight/linked"
 ok "an unrelated symlink beside it is ignored" \
   "$( (refuse_symlinked_outputs "$RS/repo") 2>&1 | grep -c 'is a symlink' || true)" "0"
+
+echo "--- the store: where the runner keeps its own artefacts ---"
+ST=$(mktemp -d)
+printf 'original\n' > "$ST/victim"
+ok "a store that does not exist yet is created" \
+  "$( (prepare_store "$ST/s") > /dev/null 2>&1 && [[ -d $ST/s ]] && echo yes)" "yes"
+ok "...readable by its owner only" "$(find "$ST/s" -maxdepth 0 -perm 700 | grep -c .)" "1"
+ln -s "$ST/victim" "$ST/s/reviewer.log"
+ok "a symlink in the store is refused" \
+  "$( (prepare_store "$ST/s") 2>&1 | grep -c 'is a symlink' || true)" "1"
+ok "...and the target is untouched" "$(cat "$ST/victim")" "original"
+rm -f "$ST/s/reviewer.log"
+mkdir "$ST/real"
+ln -s "$ST/real" "$ST/linked"
+ok "a store that is itself a symlink is refused" \
+  "$( (prepare_store "$ST/linked") 2>&1 | grep -c 'is a symlink' || true)" "1"
+printf '{}\n' > "$ST/s/dismissed.json"
+ok "an ordinary store passes, and keeps what is in it" \
+  "$( (prepare_store "$ST/s") > /dev/null 2>&1 && cat "$ST/s/dismissed.json")" "{}"
+
+echo "--- unsandboxed: the working tree is borrowed and given back ---"
+# Unsandboxed, reads under $HOME are denied, so the diff must sit in the tree.
+printf 'DIFF\n' > "$ST/s/diff.patch"
+mkdir -p "$ST/repo"
+(stage_repo_scratch "$ST/repo" "$ST/s") > /dev/null 2>&1
+ok "the diff is staged where the reviewer reads it" \
+  "$(cat "$ST/repo/$OUT_DIR/diff.patch" 2> /dev/null)" "DIFF"
+printf '{"findings":[]}\n' > "$ST/repo/$OUT_DIR/findings.json"
+(clear_repo_scratch "$ST/repo")
+ok "afterwards the tree holds nothing of the runner's" \
+  "$([[ -e $ST/repo/.lastlight ]] && echo left || echo clean)" "clean"
+mkdir -p "$ST/repo/$OUT_DIR"
+printf 'mine\n' > "$ST/repo/$OUT_DIR/notes.txt"
+(stage_repo_scratch "$ST/repo" "$ST/s") > /dev/null 2>&1
+(clear_repo_scratch "$ST/repo")
+ok "a file the runner did not write is left alone" \
+  "$(cat "$ST/repo/$OUT_DIR/notes.txt" 2> /dev/null)" "mine"
+ok "...and only the runner's own files are gone" \
+  "$(find "$ST/repo/$OUT_DIR" -type f | wc -l | tr -d ' ')" "1"
+printf 'STALE\n' > "$ST/repo/$OUT_DIR/findings.json"
+(stage_repo_scratch "$ST/repo" "$ST/s") > /dev/null 2>&1
+ok "staging removes a findings.json already in the tree" \
+  "$([[ -e $ST/repo/$OUT_DIR/findings.json ]] && echo present || echo gone)" "gone"
+ln -s "$ST/victim" "$ST/repo/$OUT_DIR/diff.patch.link"
+ok "staging still refuses a committed symlink in the tree" \
+  "$( (stage_repo_scratch "$ST/repo" "$ST/s") 2>&1 | grep -c 'is a symlink' || true)" "1"
+rm -rf "$ST"
 
 echo "--- findings_contained: the copy-back must not follow a link out ---"
 # Ground truth, not a mock: real directories, real links, and the same helper

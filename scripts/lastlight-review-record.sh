@@ -7,10 +7,10 @@
 # be able to strand a push -- the review skill's own bar is precision, and it
 # can be wrong -- but a dismissal has to be *stated*, not assumed.
 #
-# Inputs, relative to the repo root:
-#   .lastlight/pr-review/findings.json    written by the pr-review skill, in its
+# Inputs, in this working tree's store (~/.lastlight/reviews/<tree>-<key>/):
+#   findings.json                         written by the pr-review skill, in its
 #                                         own schema. Left PRISTINE.
-#   .lastlight/pr-review/dismissed.json   sidecar, {"<finding title>": "reason"}.
+#   dismissed.json                        sidecar, {"<finding title>": "reason"}.
 #                                         Separate file so findings.json stays
 #                                         schema-faithful and diffable against
 #                                         what the server would have produced.
@@ -25,10 +25,12 @@ SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly SELF_DIR
 
 readonly MARKER_DIR=lastlight-local-review
-readonly FINDINGS=.lastlight/pr-review/findings.json
-readonly DISMISSED=.lastlight/pr-review/dismissed.json
+# shellcheck source=scripts/lastlight-sandbox.sh
+source "$SELF_DIR/lastlight-sandbox.sh"
+readonly FINDINGS=findings.json
+readonly DISMISSED=dismissed.json
 # Written by lastlight-review-run.sh; binds a review to the diff it read.
-readonly ATTESTATION=.lastlight/pr-review/attestation.json
+readonly ATTESTATION=attestation.json
 # Long enough that "n/a", "ok" and "wontfix" do not clear the bar.
 readonly MIN_REASON=25
 
@@ -77,14 +79,17 @@ main() {
     die "refusing: the working tree has uncommitted changes outside .lastlight/, so the review did not cover what will be pushed. Commit or stash first."
   fi
 
-  [[ -f "$root/$FINDINGS" ]] || die "no $FINDINGS -- run the review first: ${SELF_DIR}/lastlight-review-run.sh"
-  jq -e . "$root/$FINDINGS" > /dev/null 2>&1 || die "$FINDINGS is not valid JSON"
+  local store
+  store=$(lastlight_review_store "$root") \
+    || die "could not work out where the review artefacts of $root are kept"
+  [[ -f "$store/$FINDINGS" ]] || die "no $store/$FINDINGS -- run the review first: ${SELF_DIR}/lastlight-review-run.sh"
+  jq -e . "$store/$FINDINGS" > /dev/null 2>&1 || die "$store/$FINDINGS is not valid JSON"
 
-  require_attestation "$root" "$sha"
+  require_attestation "$store" "$sha"
 
   local count event
-  event=$(jq -r '.event // "MISSING"' "$root/$FINDINGS")
-  count=$(jq -r '(.findings // []) | length' "$root/$FINDINGS")
+  event=$(jq -r '.event // "MISSING"' "$store/$FINDINGS")
+  count=$(jq -r '(.findings // []) | length' "$store/$FINDINGS")
 
   # No `skip` here. The findings schema carries one for the GitHub flow --
   # bot-authored, already merged, already reviewed -- and none of those can be
@@ -97,7 +102,7 @@ main() {
 
   local dismissed_n=0
   if [[ $count -gt 0 ]]; then
-    require_dismissals "$root" "$count"
+    require_dismissals "$store" "$count"
     dismissed_n=$count
   fi
 
@@ -135,10 +140,10 @@ main() {
 # too. It makes the independent path the easy path, and binds a review to the
 # diff it actually saw, so a stale review cannot silently vouch for new code.
 require_attestation() {
-  local root=$1 sha=$2 recorded_sha recorded_diff current_diff base
-  local att="$root/$ATTESTATION"
+  local store=$1 sha=$2 recorded_sha recorded_diff current_diff base
+  local att="$store/$ATTESTATION"
 
-  [[ -f $att ]] || die "no $ATTESTATION -- findings.json alone is not evidence a review happened. Run: ${SELF_DIR}/lastlight-review-run.sh"
+  [[ -f $att ]] || die "no $att -- findings.json alone is not evidence a review happened. Run: ${SELF_DIR}/lastlight-review-run.sh"
   jq -e . "$att" > /dev/null 2>&1 || die "$ATTESTATION is not valid JSON"
 
   recorded_sha=$(jq -r '.sha // ""' "$att")
@@ -157,12 +162,12 @@ require_attestation() {
 
 # Every finding title must carry a substantive dismissal reason.
 require_dismissals() {
-  local root=$1 count=$2 title reason missing=0
-  [[ -f "$root/$DISMISSED" ]] || die "$count finding(s) recorded but no $DISMISSED. Fix them, or dismiss each with a reason: {\"<finding title>\": \"why this is not a problem\"}"
-  jq -e . "$root/$DISMISSED" > /dev/null 2>&1 || die "$DISMISSED is not valid JSON"
+  local store=$1 count=$2 title reason missing=0
+  [[ -f "$store/$DISMISSED" ]] || die "$count finding(s) recorded but no $store/$DISMISSED. Fix them, or dismiss each with a reason: {\"<finding title>\": \"why this is not a problem\"}"
+  jq -e . "$store/$DISMISSED" > /dev/null 2>&1 || die "$DISMISSED is not valid JSON"
 
   while IFS= read -r title; do
-    reason=$(jq -r --arg t "$title" '.[$t] // ""' "$root/$DISMISSED")
+    reason=$(jq -r --arg t "$title" '.[$t] // ""' "$store/$DISMISSED")
     if [[ -z $reason ]]; then
       printf '  UNDISMISSED: %s\n' "$title" >&2
       missing=1
@@ -170,7 +175,7 @@ require_dismissals() {
       printf '  REASON TOO THIN (%d chars, need %d): %s\n' "${#reason}" "$MIN_REASON" "$title" >&2
       missing=1
     fi
-  done < <(jq -r '(.findings // [])[] | .title' "$root/$FINDINGS")
+  done < <(jq -r '(.findings // [])[] | .title' "$store/$FINDINGS")
 
   [[ $missing -eq 0 ]] || die "every finding must be fixed or dismissed with a stated reason"
 }
