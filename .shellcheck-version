@@ -14,8 +14,8 @@
 # in that scope would also hide real unreachable code.
 #
 # Sourced as shell, so it stays readable from both.
-SHELLCHECK_VERSION=0.11.0
+SHELLCHECK_VERSION=0.12.0
 # sha256 of shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz, from the
 # release. Verified before use; a download nobody checks is a dependency that
 # can change under you.
-SHELLCHECK_SHA256_LINUX_X86_64=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+SHELLCHECK_SHA256_LINUX_X86_64=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
