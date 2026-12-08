@@ -49,7 +49,13 @@ git -C "$REPO" commit -qm "feat: work"
 cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 
-OUT="$REPO/.lastlight/pr-review"
+# Declared, not inherited: the default store is under the real $HOME.
+export LASTLIGHT_REVIEW_STORE=$TMP/store
+OUT=$(
+  # shellcheck source=scripts/lastlight-sandbox.sh
+  source "$(dirname "$RECORD")/lastlight-sandbox.sh"
+  lastlight_review_store "$REPO"
+)
 mkdir -p "$OUT"
 
 findings() { # findings <event> [findings-json]
@@ -190,5 +196,18 @@ printf '%s\n%s\n' "$(cd "$REPO" && pwd -P)" "/some/real/repo" \
   > "$LASTLIGHT_WORKSPACE_REGISTRY/1"
 expect refuse "recording inside a work workspace"
 rm -rf "$LASTLIGHT_WORKSPACE_REGISTRY"
+echo "--- artefacts inside the working tree are not the review ---"
+# The branch under review controls that path, and old versions wrote there.
+LEGACY="$REPO/.lastlight/pr-review"
+mkdir -p "$LEGACY"
+rm -f "$OUT/findings.json" "$OUT/attestation.json"
+jq -n '{summary:"s", event:"APPROVE", findings:[]}' > "$LEGACY/findings.json"
+jq -n --arg s "$(head_sha)" --arg d "$(real_diff_hash)" \
+  '{sha:$s, base:"base", diffHash:$d}' > "$LEGACY/attestation.json"
+expect refuse "a complete review left inside the working tree"
+mv "$LEGACY/findings.json" "$LEGACY/attestation.json" "$OUT/"
+rm -rf "$REPO/.lastlight"
+expect pass "the same files in the store"
+
 printf '\npassed %d, failed %d\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

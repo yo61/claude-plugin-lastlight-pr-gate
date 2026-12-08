@@ -83,6 +83,16 @@ read-only tool list with writes scoped to `findings.json` and **no probes**.
 That is a weaker review, not an equivalent one — findings then rest on reading
 rather than execution — so the attestation records which posture produced it.
 
+**Nothing is left in your repository.** The runner keeps its artefacts — the
+diff, `findings.json`, `attestation.json`, `dismissed.json` and the reviewer's
+log — in one directory per working tree under `~/.lastlight/reviews/`
+(`LASTLIGHT_REVIEW_STORE` moves it), and prints that directory when a review
+finishes. A linked worktree has its own. So no linter, formatter or `git add`
+in the repository ever sees them, and the runner writes nothing into a tree the
+reviewed branch controls. The unsandboxed fallback is the one exception: the
+reviewer cannot read under your home directory there, so the diff is placed in
+`.lastlight/pr-review/` for the length of the run and removed afterwards.
+
 ## Checking work before you commit it
 
 ```bash
@@ -105,9 +115,9 @@ recorder compares against HEAD and refuses. That mismatch is the design, not an
 oversight: a pre-commit check must never be mistakable for a review of what you
 are about to push.
 
-**Pass bar:** `findings: []`, or every finding dismissed in
-`.lastlight/pr-review/dismissed.json` as `{"<title>": "reason"}`, each reason at
-least 25 characters. A disputed finding must not be able to strand a push — the
+**Pass bar:** `findings: []`, or every finding dismissed in `dismissed.json`,
+beside `findings.json` in that directory, as `{"<title>": "reason"}`, each
+reason at least 25 characters. A disputed finding must not be able to strand a push — the
 review's own bar is precision, so it can be wrong — but a dismissal has to be
 *stated*, not assumed.
 
@@ -335,9 +345,9 @@ for t in tests/*.test.sh; do bash "$t"; done
 |---|---|---|
 | `dependency-review-run.test.sh` | 83 | argument checks, the head-SHA binding, the verdict contract, the evidence contract, the prompt, the attestation, a missing library |
 | `lastlight-review-gate.test.sh` | 245 | what is gated, what is allowed through |
-| `lastlight-review-record.test.sh` | 16 | the pass bar and the attestation binding |
-| `lastlight-review-run.test.sh` | 133 | flag parsing, the prompt, the defaults, the tool allowlist and the spellings it grants, and what may cross back out of the sandbox |
-| `lastlight-sandbox.test.sh` | 119 | review isolation, the containment verdict, and what the branch may not own |
+| `lastlight-review-record.test.sh` | 18 | the pass bar and the attestation binding |
+| `lastlight-review-run.test.sh` | 145 | flag parsing, the prompt, the defaults, the tool allowlist and the spellings it grants, and what may cross back out of the sandbox |
+| `lastlight-sandbox.test.sh` | 127 | review isolation, the containment verdict, and what the branch may not own |
 | `lastlight-work-sandbox.test.sh` | 142 | work isolation, policy spelling, landing |
 
 Counts are what each suite prints when you run it, not a count of lines that

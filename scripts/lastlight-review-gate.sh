@@ -1153,7 +1153,7 @@ by a session that did not write the code:
    review to this SHA and diff; the recorder refuses without one, so a
    hand-written findings.json will not be accepted.
 3. Fix what it finds, or dismiss each finding with a written reason in
-   .lastlight/pr-review/dismissed.json.
+   dismissed.json, beside findings.json in the directory step 2 prints.
 4. Record the pass:
      ${SELF_DIR}/lastlight-review-record.sh ${sha:0:12}
 
