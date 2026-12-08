@@ -375,11 +375,18 @@ workspace_is_denied() {
 # review policy, not an oversight: a temp file is not the repository.
 # Both spellings: a rule binds the path as written, and the tool reports the resolved one.
 review_store_spellings() {
-  local store resolved
+  local store ancestor rest="" base
   store=$(lastlight_review_store_root)
   printf '%s\n' "$store"
-  resolved=$(resolve "$store" 2> /dev/null) || return 0
-  [[ $resolved == "$store" ]] || printf '%s\n' "$resolved"
+  ancestor=$store
+  while [[ ! -d $ancestor && $ancestor == /*/* ]]; do
+    rest="/$(basename "$ancestor")$rest"
+    ancestor=$(dirname "$ancestor")
+  done
+  [[ -d $ancestor ]] || return 0
+  base=$(cd "$ancestor" && pwd -P) || return 0
+  [[ $base != / ]] || base=""
+  [[ $base$rest == "$store" ]] || printf '%s\n' "$base$rest"
 }
 
 work_settings_json() {

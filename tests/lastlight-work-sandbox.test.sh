@@ -623,6 +623,17 @@ ok "...and it is not writable by a spawned process" \
   "$(jq -r '.sandbox.filesystem.allowWrite[]' <<< "$STORE_POLICY" | grep -c "$STORE_ROOT" || true)" "0"
 ok "the default store is the one refused" \
   "$( (unset LASTLIGHT_REVIEW_STORE && HOME=$TMP/h work_settings_json /ws /repo) | jq -r '.permissions.deny[]' | grep -c "^Edit(/$TMP/h/.lastlight/reviews" || true)" "2"
+mkdir -p "$TMP/sl/real"
+ln -s "$TMP/sl/real" "$TMP/sl/link"
+spellings() { (LASTLIGHT_REVIEW_STORE=$1 review_store_spellings); }
+ok "a missing parent below a symlink still resolves to the real path" \
+  "$(spellings "$TMP/sl/link/a/reviews" | grep -cx "$(resolve "$TMP/sl/real")/a/reviews" || true)" "1"
+ok "...and never to a path at the root" \
+  "$(spellings "$TMP/sl/link/a/reviews" | grep -cx '/reviews' || true)" "0"
+ok "a store whose every parent is missing names no other tree" \
+  "$(spellings "/nope-$$/Users" | grep -cx '/Users' || true)" "0"
+ok "a store already written canonically is listed once" \
+  "$(spellings "$(resolve "$TMP/sl/real")/reviews" | wc -l | tr -d ' ')" "1"
 mkdir -p "$TMP/home-like/.lastlight"
 ok "the resolved spelling of the store is refused as well" \
   "$(LASTLIGHT_REVIEW_STORE=$STORE_ROOT work_settings_json /ws /repo | jq -r '.permissions.deny[]' | grep -c "^Edit(/$(resolve "$TMP/home-like/.lastlight")/reviews" || true)" "2"
