@@ -373,6 +373,15 @@ workspace_is_denied() {
 # $TMPDIR is writable by spawned processes because builds, package managers and
 # test runners are unusable without it. That is a deliberate widening of the
 # review policy, not an oversight: a temp file is not the repository.
+# Both spellings: a rule binds the path as written, and the tool reports the resolved one.
+review_store_spellings() {
+  local store resolved
+  store=$(lastlight_review_store_root)
+  printf '%s\n' "$store"
+  resolved=$(resolve "$store" 2> /dev/null) || return 0
+  [[ $resolved == "$store" ]] || printf '%s\n' "$resolved"
+}
+
 work_settings_json() {
   local ws=$1 root=$2 tmp
   tmp=$(resolve "${TMPDIR:-/tmp}")
@@ -386,6 +395,7 @@ work_settings_json() {
     --argjson readdeny "$(edit_denied_paths | jq -R . | jq -s 'map("Read(/" + . + ")", "Read(/" + . + "/**)")')" \
     --argjson siblings "$(home_siblings_denied "$root" "$ws" "$(work_registry_dir)" | jq -R . | jq -s 'map("Read(/" + . + ")", "Read(/" + . + "/**)", "Edit(/" + . + ")", "Edit(/" + . + "/**)")')" \
     --argjson registry "$(work_registry_dir | jq -R . | jq -s 'map("Edit(/" + . + ")", "Edit(/" + . + "/**)")')" \
+    --argjson reviews "$(review_store_spellings | jq -R . | jq -s 'map("Read(/" + . + ")", "Read(/" + . + "/**)", "Edit(/" + . + ")", "Edit(/" + . + "/**)")')" \
     --arg readcanary "$(work_read_canary)" \
     --argjson net "$(work_allowed_domains | jq -R . | jq -s .)" \
     '{
@@ -403,7 +413,7 @@ work_settings_json() {
         # named list and the enumeration. A repeated rule is harmless to the
         # CLI but makes the policy unreadable and its assertions ambiguous.
         deny: ((["Edit(/\($root)/**)", "Read(/\($readcanary))", "Edit(/\($readcanary))"]
-                + $secrets + $readdeny + $siblings + $registry) | unique)
+                + $secrets + $readdeny + $siblings + $registry + $reviews) | unique)
       }
     }'
 }

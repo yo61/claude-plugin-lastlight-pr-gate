@@ -61,13 +61,17 @@ set -euo pipefail
 # happen for the author and does happen for everyone else.
 readonly LASTLIGHT_EXCLUDE=':(exclude).lastlight/'
 
+lastlight_review_store_root() {
+  printf '%s' "${LASTLIGHT_REVIEW_STORE:-$HOME/.lastlight/reviews}"
+}
+
 # One directory per working tree, outside all of them (a linked worktree has its own).
 lastlight_review_store() {
   local tree name key
   tree=$(cd -P "$1" 2> /dev/null && pwd -P) || return 1
   name=$(basename "$tree" | tr -c 'A-Za-z0-9._\n-' '_')
   key=$(printf '%s' "$tree" | git hash-object --stdin) || return 1
-  printf '%s/%s-%s\n' "${LASTLIGHT_REVIEW_STORE:-$HOME/.lastlight/reviews}" "$name" "${key:0:12}"
+  printf '%s/%s-%s\n' "$(lastlight_review_store_root)" "$name" "${key:0:12}"
 }
 
 sandbox_denied_reads() {
