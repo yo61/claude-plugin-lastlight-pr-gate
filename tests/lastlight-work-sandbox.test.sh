@@ -611,6 +611,33 @@ ok "...and it is not writable by a spawned process" \
 work_registry_remove "$REG_WS"
 unset LASTLIGHT_WORKSPACE_REGISTRY
 
+echo "--- the review store is refused by name, not by the snapshot ---"
+# Named in the policy: the sibling walk only denies what existed when it ran.
+STORE_ROOT=$TMP/home-like/.lastlight/reviews
+STORE_POLICY=$(LASTLIGHT_REVIEW_STORE=$STORE_ROOT work_settings_json /ws /repo)
+ok "a store that does not exist yet is still refused to the Edit tool" \
+  "$([[ ! -e $STORE_ROOT ]] && jq -r '.permissions.deny[]' <<< "$STORE_POLICY" | grep -c "^Edit(/$STORE_ROOT" || true)" "2"
+ok "...and to the Read tool" \
+  "$(jq -r '.permissions.deny[]' <<< "$STORE_POLICY" | grep -c "^Read(/$STORE_ROOT" || true)" "2"
+ok "...and it is not writable by a spawned process" \
+  "$(jq -r '.sandbox.filesystem.allowWrite[]' <<< "$STORE_POLICY" | grep -c "$STORE_ROOT" || true)" "0"
+ok "the default store is the one refused" \
+  "$( (unset LASTLIGHT_REVIEW_STORE && HOME=$TMP/h work_settings_json /ws /repo) | jq -r '.permissions.deny[]' | grep -c "^Edit(/$TMP/h/.lastlight/reviews" || true)" "2"
+mkdir -p "$TMP/sl/real"
+ln -s "$TMP/sl/real" "$TMP/sl/link"
+spellings() { (LASTLIGHT_REVIEW_STORE=$1 review_store_spellings); }
+ok "a missing parent below a symlink still resolves to the real path" \
+  "$(spellings "$TMP/sl/link/a/reviews" | grep -cx "$(resolve "$TMP/sl/real")/a/reviews" || true)" "1"
+ok "...and never to a path at the root" \
+  "$(spellings "$TMP/sl/link/a/reviews" | grep -cx '/reviews' || true)" "0"
+ok "a store whose every parent is missing names no other tree" \
+  "$(spellings "/nope-$$/Users" | grep -cx '/Users' || true)" "0"
+ok "a store already written canonically is listed once" \
+  "$(spellings "$(resolve "$TMP/sl/real")/reviews" | wc -l | tr -d ' ')" "1"
+mkdir -p "$TMP/home-like/.lastlight"
+ok "the resolved spelling of the store is refused as well" \
+  "$(LASTLIGHT_REVIEW_STORE=$STORE_ROOT work_settings_json /ws /repo | jq -r '.permissions.deny[]' | grep -c "^Edit(/$(resolve "$TMP/home-like/.lastlight")/reviews" || true)" "2"
+
 echo "--- list must not invent workspaces ---"
 # `find` descended INTO each clone, so any directory named `repo` inside a
 # checked-out tree came back as a workspace of its own -- a project with
