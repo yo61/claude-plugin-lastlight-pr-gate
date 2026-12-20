@@ -45,7 +45,6 @@ readonly ASSETS=(
   skills/pr-review/SKILL.md
   skills/pr-review/references/findings-schema.md
   skills/code-review/SKILL.md
-  workflows/pr-review.yaml
   workflows/prompts/review.md
   workflows/prompts/reviewer.md
   workflows/prompts/review-falsify.md
