@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/yo61/claude-plugin-lastlight-pr-gate/compare/v1.0.0...v1.0.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* stop syncing pr-review.yaml, gone since 0.50 ([#71](https://github.com/yo61/claude-plugin-lastlight-pr-gate/issues/71)) ([caa551f](https://github.com/yo61/claude-plugin-lastlight-pr-gate/commit/caa551ff9ef7a5818f0178a73294b4a0b83183cc))
+
 ## [1.0.0](https://github.com/yo61/claude-plugin-lastlight-pr-gate/compare/v0.5.0...v1.0.0) (2026-12-08)
 
 
