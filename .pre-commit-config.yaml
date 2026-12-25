@@ -14,7 +14,7 @@ repos:
       - id: check-shebang-scripts-are-executable
 
   - repo: https://github.com/jdx/jactionlint
-    rev: 78d575f30adb2ba976bff105df28d1c152f2b14e  # frozen: v2.7.1
+    rev: 89e2bcc95c89e7d4509061a19636c436f808a726  # frozen: v3.0.0
     hooks:
       - id: jactionlint
 
