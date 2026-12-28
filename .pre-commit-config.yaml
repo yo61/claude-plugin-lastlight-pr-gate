@@ -13,10 +13,16 @@ repos:
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
 
-  - repo: https://github.com/jdx/jactionlint
-    rev: 78d575f30adb2ba976bff105df28d1c152f2b14e  # frozen: v2.7.1
+  # arbitre publishes no hooks of its own; prek installs this PyPI pin.
+  - repo: local
     hooks:
-      - id: jactionlint
+      - id: arbitre
+        name: Lint GitHub Actions files
+        entry: arbitre
+        language: python
+        additional_dependencies: [arbitre==3.1.0]
+        types: [yaml]
+        files: ^(\.github/workflows/|\.github/dependabot\.ya?ml$|(.*/)?action\.ya?ml$)
 
   # shellcheck and shfmt run from the system install rather than a pinned hook
   # repo, so the flags here are byte-identical to the ones CI and the editor
