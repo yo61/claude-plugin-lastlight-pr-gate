@@ -111,7 +111,7 @@ jobs:
       # so the local hooks find the pinned binaries first on PATH. commitlint
       # is a commit-msg hook, which --all-files skips; the Conventional Commits
       # job covers it.
-      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2  # v3.1.2
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87  # v3.1.3
         env:
           # renovate: datasource=github-releases depName=j178/prek extractVersion=^v(?<version>.+)$
           PREK_VERSION: 0.6.2
