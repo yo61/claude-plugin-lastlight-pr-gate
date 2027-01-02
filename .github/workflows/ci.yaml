@@ -105,6 +105,12 @@ jobs:
           sudo install -m 0755 \
             "/tmp/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
 
+      # mise.lock makes this a locked install: a checksum mismatch fails the job.
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
+        with:
+          install_args: github:jdx/arbitre
+          env: false
+
       # Runs every hook in .pre-commit-config.yaml, including the shellcheck
       # version check, shellcheck, shfmt, the test suites and the README
       # counts, so local and CI cannot drift. It runs after the installs above

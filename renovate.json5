@@ -2,9 +2,10 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
 
   // Dependabot keeps the action SHAs and pre-commit hooks (.github/dependabot.yaml).
-  // Renovate owns only the annotated *_VERSION values CI installs, so only custom.regex runs.
+  // Renovate owns the annotated *_VERSION values CI installs, and the tools in mise.toml and
+  // mise.lock.
   extends: ["config:recommended", "customManagers:githubActionsVersions"],
-  enabledManagers: ["custom.regex"],
+  enabledManagers: ["mise", "custom.regex"],
 
   // Policy shared by every repository Renovate updates; keep the copies alike.
   semanticCommits: "enabled",
